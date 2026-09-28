@@ -254,6 +254,17 @@ export default function GameHostPage() {
     })
   }, [id])
 
+  const markAllAbsent = useCallback(async (count: number) => {
+    if (!confirm(`Mark all ${count} students who haven't joined as absent? They can still join later as a guest.`)) return
+    setPlayers(prev => prev.filter(p => !(p.is_pre_registered && !p.is_claimed)))
+    const res = await hostFetch('/api/game/teams', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gameId: id, action: 'remove_unclaimed' }),
+    })
+    const data = await res.json()
+    if (!data.success && data.error) alert(`Couldn't mark students absent: ${data.error}`)
+  }, [id])
+
   const autoAssignTeams = useCallback(async () => {
     const res = await hostFetch('/api/game/teams', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -825,9 +836,19 @@ export default function GameHostPage() {
                   })}
                 </div>
                 {unclaimed.length > 0 && (
-                  <p className="text-white/40 text-xs mt-2 text-center">
-                    Waiting for {unclaimed.length} student{unclaimed.length !== 1 ? 's' : ''} — click ✕ to mark absent
-                  </p>
+                  <div className="flex items-center justify-center gap-3 mt-2 flex-wrap">
+                    <p className="text-white/40 text-xs">
+                      Waiting for {unclaimed.length} student{unclaimed.length !== 1 ? 's' : ''} — click ✕ to mark absent
+                    </p>
+                    {unclaimed.length > 1 && (
+                      <button
+                        onClick={() => markAllAbsent(unclaimed.length)}
+                        className="text-xs font-bold px-3 py-1 rounded-full bg-white/10 hover:bg-kawared/30 text-white/70 hover:text-white border border-white/20 transition-colors"
+                      >
+                        Mark all {unclaimed.length} absent
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )
