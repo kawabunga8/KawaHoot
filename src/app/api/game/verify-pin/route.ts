@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { rateLimit } from '@/lib/rate-limit'
 
 export async function GET(req: NextRequest) {
+  const limited = rateLimit(req, 'verify-pin', 20, 5 * 60 * 1000)
+  if (limited) return limited
+
   const pin = req.nextUrl.searchParams.get('pin')
   if (!pin || !/^\d{6}$/.test(pin)) return NextResponse.json({ valid: false })
 
