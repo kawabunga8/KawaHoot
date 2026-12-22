@@ -7,10 +7,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm run dev       # start dev server on localhost:3000 (locally run with `-- --port 3008`, per ~/Desktop/rcs-apps-howto.html)
 npm run build     # production build
-npm run lint      # ESLint via next lint
+npm run lint      # ESLint
 ```
 
-There is no test runner configured.
+Tests: `npm test` runs Vitest — scoring, CSV import, and a full game played through the API routes against an in-memory fake Supabase (`tests/`). No Docker or running stack needed.
+
+### Running a class game from this laptop (no Vercel)
+
+- `npm run dev` binds to `0.0.0.0`, so students on the same Wi-Fi can open `http://<laptop-ip>:3008`.
+- The lobby/projector "Players join at" text comes from `/api/join-url` (`src/lib/use-join-url.ts`): the laptop's Wi-Fi IPv4 + port when hosted from localhost, the real domain when deployed.
+- Student browsers can't reach the local Supabase at `127.0.0.1`, so `src/lib/supabase/client.ts` sends remote viewers through the `/supabase/*` rewrite in `next.config.ts`. The teacher's own browser on localhost is unchanged.
+- `allowedDevOrigins` in `next.config.ts` lists this laptop's IPs (read at startup — restart `npm run dev` after changing networks).
+- School Wi-Fi with client isolation will still block this; that needs IT.
 
 ## Environment Variables
 
@@ -18,6 +26,9 @@ There is no test runner configured.
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY
 SUPABASE_SECRET_KEY          # service role key — bypasses RLS, server-only
+COURSE_HUB_URL               # server-only, locally http://localhost:3005
+COURSE_HUB_API_KEY           # server-only, for rosters and email sign-in matching
+NEXT_PUBLIC_GROUP_MAKER_URL  # "Open Group Maker" link, locally http://localhost:3007 (blank falls back to :3001, which is wrong)
 ```
 
 No host password env var anymore — see Host Authentication below.
@@ -29,7 +40,7 @@ Supabase stack** (`http://127.0.0.1:54521`, the `supabase-local/kawahoot`
 directory) instead of the original cloud project — old cloud credentials
 preserved in a `.env.local.*-backup` file, not deleted. This is **not**
 the `supabase-local/shared` stack (`54421`) that Course Hub, Report Card
-Tool and Group Maker use, and **not** the similarly-named
+Tool, Group Maker and TOC Day Plans use, and **not** the similarly-named
 `local-stack` repo (a schema-only stack with no real data).
 Start it with `supabase start` in `supabase-local/kawahoot` once Colima is
 up; `supabase stop` it before `colima stop`. **Read `local-stack/STATUS.md`
@@ -44,7 +55,7 @@ Re-enabling either is a deliberate action.
 
 ## Architecture
 
-Kawahoot is a Kahoot-style classroom quiz game. Next.js 14 App Router + Supabase (database + realtime). All pages are `'use client'` — there are no server components.
+Kawahoot is a Kahoot-style classroom quiz game. Next.js 16 App Router + Supabase (database + realtime). Pages are `'use client'`, except `/login`, a thin server page around `LoginClient.tsx`.
 
 ### Routes
 
@@ -62,17 +73,17 @@ Kawahoot is a Kahoot-style classroom quiz game. Next.js 14 App Router + Supabase
 
 Three clients in `src/lib/supabase/`:
 
-- `client.ts` — browser client using anon key; used in all page components
+- `client.ts` — browser client using anon key; used in all page components. Pages that play or show one game must call `createClient(gameId)`: it sends the `x-kawahoot-game` header, without which a player's reads return nothing
 - `server.ts` — server client using anon key; used in API routes for standard queries
 - `admin.ts` — service role client bypassing RLS; use in API routes when anon key is insufficient (e.g. `verify-pin`, writes needing elevated access)
 
-In React components, always instantiate with `useMemo(() => createClient(), [])` to avoid recreating the client on every render.
+In React components, always instantiate with `useMemo` (`createClient()`, or `createClient(gameId)` on game pages) to avoid recreating the client on every render.
 
 ### Game State Machine
 
 Game `status` transitions: `waiting → question → answer_reveal → leaderboard → finished` (also `paused`).
 
-State transitions are always driven by API routes (`/api/game/*`), never by direct client writes to the `games` table. Realtime updates flow back to clients via Supabase subscriptions on the `games`, `players`, `answers`, and `teams` tables.
+State transitions are always driven by API routes (`/api/game/*`), never by direct client writes to the `games` table. Signed-in hosts can get realtime updates through Supabase subscriptions on the `games`, `players`, `answers`, and `teams` tables. Anonymous clients can't (realtime carries no game header), so the play and display pages rely on polling every 2–3 seconds.
 
 ### Pre-registration / Roster System
 
@@ -81,8 +92,8 @@ State transitions are always driven by API routes (`/api/game/*`), never by dire
 - Two ways for a student to claim their pre-registered row:
   1. **Email code sign-in** (`/` → "Sign in with your @rcseagles.ca email" → `supabase.auth.signInWithOtp({ email })` sends a 6-digit code → `supabase.auth.verifyOtp({ email, token: code, type: 'email' })` → `POST /api/game/auto-claim` with the session's access token, sent *before* sign-out; the server verifies it and reads the email from it, never from the request body). Deliberately *not* OAuth (Google/Microsoft) — RCS student email is Microsoft 365, and registering an Azure AD app requires tenant admin rights nobody currently has, so magic-code email auth is the path that needs zero third-party app registration. Matches the email via Course Hub `/api/students?email=` → `players.student_id` in this game, sets `is_claimed=true`, `identity_verified=true`, `nickname`/`real_name` to their real name. The Supabase session is signed out immediately after — this is a one-shot identity check, not a persistent login, since the device may be shared.
   2. **Manual click** — pick your name from the roster grid, then choose a fun display nickname (`/api/game/claim-player`). Both paths race for the same unclaimed row; whichever happens first wins.
-  3. If a `@rcseagles.ca` student doesn't match any roster row in this game (not enrolled, no class imported, etc.), `/api/game/auto-claim` falls back to a guest join automatically rather than blocking them.
-- Guests (not on roster, or unmatched, or any non-`@rcseagles.ca`/`@myrcs.ca` sign-in) go through `/api/game/join` with just `{ pin }` — no nickname accepted from the client. The server assigns the next free `Guest1`, `Guest2`, ... name in that game (retries on rare collisions via the unique-constraint error code).
+  3. If a `@rcseagles.ca` student doesn't match any roster row in this game (not enrolled, no class imported, etc.), `/api/game/auto-claim` falls back to an auto-named guest join rather than blocking them.
+- Guests (not on roster, or anyone who picks "Join as Guest") go through `/api/game/join` with `{ pin, nickname }` and choose their own nickname (trimmed, 1–20 characters, unique in the game ignoring case; a clash returns 409 "That nickname is taken"). The one exception is the email sign-in fallback in `/api/game/auto-claim`: an unmatched sign-in is auto-named the next free `Guest1`, `Guest2`, ... (retries on rare collisions via the unique-constraint error code).
 - A student being absent never blocks the game: unclaimed pre-registered rows are just inert placeholders, and the host can also explicitly mark someone absent (`remove_player` action) to drop their placeholder entirely.
 
 ### Host Authentication
@@ -112,6 +123,9 @@ Answer options always map: A=red/▲, B=blue/◆, C=yellow/●, D=green/■ — 
 
 ### Database Schema
 
-See `supabase-schema.sql` for the full schema including migrations. Key tables: `games`, `quiz_questions`, `players`, `answers`, `teams`. All have RLS enabled. Reads are open (needed for anonymous PIN lookup, join, and the display view); writes require an authenticated host session except for the narrow anonymous player actions (join, claim-player, identify-player), which are scoped to only touching an unclaimed `players` row — see the "tighten RLS" migration at the end of `supabase-schema.sql` for the full reasoning.
+`supabase-schema.sql` is the original base schema; the files in `supabase/migrations/` come after it and **replace its access rules**, so don't read the policies in `supabase-schema.sql` as current. Key tables: `games`, `quiz_questions`, `players`, `answers`, `teams`. All have RLS enabled. Current rules for `games`, `players`, `teams` and `answers`:
+
+- **Reads:** a player sees only the game named in the `x-kawahoot-game` header (plus the game it was replayed into), and its players only until it finishes. Signed-in `@myrcs.ca` hosts see everything. PIN lookup goes through the service role (`/api/game/join`, `/api/game/verify-pin`). See `20260927120000_scope_game_reads_to_one_game.sql`.
+- **Writes:** `games`, `teams` and `answers` can be written only by signed-in `@myrcs.ca` hosts or the service role; being signed in is not enough, because students can hold a session too. See `20260926210000_restrict_game_tables_to_hosts.sql`.
 
 Saved games list (for the host's "My Saved Games" panel) is persisted only in `localStorage` under the key `kawahoot_games`.
