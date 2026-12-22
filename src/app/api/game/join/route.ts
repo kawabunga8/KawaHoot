@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { rateLimit } from '@/lib/rate-limit'
 
 const MAX_NICKNAME_LENGTH = 20
 
 export async function POST(req: NextRequest) {
+  const limited = rateLimit(req, 'join')
+  if (limited) return limited
+
   const { pin, nickname } = await req.json()
   if (!pin) {
     return NextResponse.json({ success: false, error: 'Missing pin' }, { status: 400 })
