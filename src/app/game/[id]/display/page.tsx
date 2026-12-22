@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { useJoinUrl } from '@/lib/use-join-url'
 import type { Game, Player, QuizQuestion, Team } from '@/types'
 
 const ANSWER_COLORS = {
@@ -23,6 +24,7 @@ const TEAM_COLOR_HEX: Record<string, string> = {
 
 export default function DisplayPage() {
   const { id } = useParams<{ id: string }>()
+  const joinUrl = useJoinUrl()
   const supabase = useMemo(() => createClient(id), [id])
 
   const [game, setGame] = useState<Game | null>(null)
@@ -183,7 +185,7 @@ export default function DisplayPage() {
             {game.title}
           </h2>
           <p className="text-purple-300 text-2xl uppercase tracking-widest font-bold mb-2">Players join at</p>
-          <p className="text-kawaYellow font-bold text-6xl mb-8" style={{ fontFamily: "'Fredoka One', cursive" }}>kawahoot.vercel.app</p>
+          <p className="text-kawaYellow font-bold text-6xl mb-8" style={{ fontFamily: "'Fredoka One', cursive" }}>{joinUrl}</p>
           <div className="bg-white/10 border-4 border-kawaYellow rounded-3xl px-16 py-8">
             <p className="text-white/60 text-lg mb-2 font-bold uppercase tracking-widest">Game PIN</p>
             <p className="text-white font-bold text-8xl tracking-[0.3em]" style={{ fontFamily: "'Fredoka One', cursive" }}>

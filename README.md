@@ -24,8 +24,15 @@ Open http://localhost:3008. Teachers host at `/host` with an `@myrcs.ca` account
 Copy `.env.local.example` to `.env.local` for the Supabase settings, and add the
 Course Hub and Group Maker settings listed in `CLAUDE.md`. Never commit it.
 
-## Checks
+## Students joining on the same Wi-Fi
+
+Students open the address shown in the lobby (`http://<laptop-ip>:3008`). School
+Wi-Fi that isolates devices from each other will block this. Restart the app
+after changing networks.
+
+## Tests
 
 ```bash
+npm test
 npm run lint
 ```

@@ -10,7 +10,15 @@ npm run build     # production build
 npm run lint      # ESLint
 ```
 
-There is no test runner configured.
+Tests: `npm test` runs Vitest — scoring, CSV import, and a full game played through the API routes against an in-memory fake Supabase (`tests/`). No Docker or running stack needed.
+
+### Running a class game from this laptop (no Vercel)
+
+- `npm run dev` binds to `0.0.0.0`, so students on the same Wi-Fi can open `http://<laptop-ip>:3008`.
+- The lobby/projector "Players join at" text comes from `/api/join-url` (`src/lib/use-join-url.ts`): the laptop's Wi-Fi IPv4 + port when hosted from localhost, the real domain when deployed.
+- Student browsers can't reach the local Supabase at `127.0.0.1`, so `src/lib/supabase/client.ts` sends remote viewers through the `/supabase/*` rewrite in `next.config.ts`. The teacher's own browser on localhost is unchanged.
+- `allowedDevOrigins` in `next.config.ts` lists this laptop's IPs (read at startup — restart `npm run dev` after changing networks).
+- School Wi-Fi with client isolation will still block this; that needs IT.
 
 ## Environment Variables
 
@@ -84,8 +92,8 @@ State transitions are always driven by API routes (`/api/game/*`), never by dire
 - Two ways for a student to claim their pre-registered row:
   1. **Email code sign-in** (`/` → "Sign in with your @rcseagles.ca email" → `supabase.auth.signInWithOtp({ email })` sends a 6-digit code → `supabase.auth.verifyOtp({ email, token: code, type: 'email' })` → `POST /api/game/auto-claim` with the session's access token, sent *before* sign-out; the server verifies it and reads the email from it, never from the request body). Deliberately *not* OAuth (Google/Microsoft) — RCS student email is Microsoft 365, and registering an Azure AD app requires tenant admin rights nobody currently has, so magic-code email auth is the path that needs zero third-party app registration. Matches the email via Course Hub `/api/students?email=` → `players.student_id` in this game, sets `is_claimed=true`, `identity_verified=true`, `nickname`/`real_name` to their real name. The Supabase session is signed out immediately after — this is a one-shot identity check, not a persistent login, since the device may be shared.
   2. **Manual click** — pick your name from the roster grid, then choose a fun display nickname (`/api/game/claim-player`). Both paths race for the same unclaimed row; whichever happens first wins.
-  3. If a `@rcseagles.ca` student doesn't match any roster row in this game (not enrolled, no class imported, etc.), `/api/game/auto-claim` falls back to a guest join automatically rather than blocking them.
-- Guests (not on roster, or unmatched, or any non-`@rcseagles.ca`/`@myrcs.ca` sign-in) go through `/api/game/join` with just `{ pin }` — no nickname accepted from the client. The server assigns the next free `Guest1`, `Guest2`, ... name in that game (retries on rare collisions via the unique-constraint error code).
+  3. If a `@rcseagles.ca` student doesn't match any roster row in this game (not enrolled, no class imported, etc.), `/api/game/auto-claim` falls back to an auto-named guest join rather than blocking them.
+- Guests (not on roster, or anyone who picks "Join as Guest") go through `/api/game/join` with `{ pin, nickname }` and choose their own nickname (trimmed, 1–20 characters, unique in the game ignoring case; a clash returns 409 "That nickname is taken"). The one exception is the email sign-in fallback in `/api/game/auto-claim`: an unmatched sign-in is auto-named the next free `Guest1`, `Guest2`, ... (retries on rare collisions via the unique-constraint error code).
 - A student being absent never blocks the game: unclaimed pre-registered rows are just inert placeholders, and the host can also explicitly mark someone absent (`remove_player` action) to drop their placeholder entirely.
 
 ### Host Authentication

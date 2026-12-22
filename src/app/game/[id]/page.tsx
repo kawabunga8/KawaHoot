@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { hostFetch } from '@/lib/host-fetch'
 import HostGate from '@/components/HostGate'
+import { useJoinUrl } from '@/lib/use-join-url'
 import type { Game, Player, QuizQuestion, LeaderboardEntry, Team, KawaClass } from '@/types'
 
 const ANSWER_COLORS = {
@@ -16,6 +17,7 @@ const ANSWER_COLORS = {
 
 export default function GameHostPage() {
   const { id } = useParams<{ id: string }>()
+  const joinUrl = useJoinUrl()
   const router = useRouter()
 
   // Stable client — never recreated across renders
@@ -661,7 +663,7 @@ export default function GameHostPage() {
           {/* PIN display */}
           <div className="bg-white/10 backdrop-blur border border-white/20 rounded-3xl p-6 mb-5 text-center">
             <p className="text-white/70 text-sm uppercase tracking-widest font-bold mb-1">Players join at</p>
-            <p className="text-kawaYellow font-bold text-3xl" style={{ fontFamily: "'Fredoka One', cursive" }}>kawahoot.vercel.app</p>
+            <p className="text-kawaYellow font-bold text-3xl" style={{ fontFamily: "'Fredoka One', cursive" }}>{joinUrl}</p>
             <div className="my-4 flex justify-center">
               <div className="bg-kawaDark border-4 border-kawaYellow rounded-2xl px-8 py-4 relative">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-kawaYellow text-kawaDark text-xs font-bold px-3 py-1 rounded-full">GAME PIN</div>
