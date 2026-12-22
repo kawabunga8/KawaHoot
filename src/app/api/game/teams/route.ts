@@ -4,7 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireHost } from '@/lib/require-host'
 
 /** POST /api/game/teams
- *  body: { gameId, action: 'create' | 'assign' | 'delete' | 'set_mode', ...rest }
+ *  body: { gameId, action: 'create' | 'assign' | 'delete' | 'set_mode' | 'remove_player'
+ *          | 'remove_unclaimed' | 'pre_register' | 'auto_assign', ...rest }
  */
 export async function POST(req: NextRequest) {
   const auth = await requireHost(req)
@@ -56,6 +57,17 @@ export async function POST(req: NextRequest) {
     }
     await supabase.from('players').delete().eq('id', playerId)
     return NextResponse.json({ success: true })
+  }
+
+  if (action === 'remove_unclaimed') {
+    // "Mark all absent": drop every imported student who hasn't claimed their name yet.
+    // Claimed players and guests are left alone.
+    const { data, error } = await supabase
+      .from('players').delete()
+      .eq('game_id', gameId).eq('is_pre_registered', true).eq('is_claimed', false)
+      .select('id')
+    if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    return NextResponse.json({ success: true, removed: data?.length ?? 0 })
   }
 
   if (action === 'pre_register') {

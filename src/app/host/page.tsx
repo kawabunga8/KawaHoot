@@ -3,6 +3,7 @@
 import { Suspense, useState, useRef, useEffect, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Papa from 'papaparse'
+import { validateQuizRows } from '@/lib/quiz-csv'
 import { createClient } from '@/lib/supabase/client'
 import { hostFetch } from '@/lib/host-fetch'
 import HostGate from '@/components/HostGate'
@@ -155,24 +156,13 @@ function HostPageContent() {
       header: true,
       skipEmptyLines: true,
       complete: (results) => {
-        const rows = results.data
-        const required = ['question', 'option_a', 'option_b', 'option_c', 'option_d', 'correct_answer']
-        const headers = Object.keys(rows[0] || {})
-        const missing = required.filter(r => !headers.includes(r))
-        if (missing.length) {
-          setParseError(`Missing columns: ${missing.join(', ')}`)
+        const result = validateQuizRows(results.data)
+        if (!result.ok) {
+          setParseError(result.error)
           setQuestions([])
           return
         }
-        const valid = rows.filter(r =>
-          r.question && r.option_a && r.option_b && r.option_c && r.option_d &&
-          ['A','B','C','D'].includes(r.correct_answer?.toUpperCase?.())
-        ).map(r => ({ ...r, correct_answer: r.correct_answer.toUpperCase() }))
-        if (!valid.length) {
-          setParseError('No valid questions found. Check correct_answer must be A, B, C, or D.')
-          return
-        }
-        setQuestions(valid as CSVRow[])
+        setQuestions(result.questions)
       },
       error: () => setParseError('Failed to parse CSV file'),
     })
