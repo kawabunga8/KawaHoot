@@ -1,36 +1,31 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# KawaHoot
 
-## Getting Started
+A Kahoot-style classroom quiz game for Richmond Christian School. Students join
+with a PIN; the teacher hosts from a control panel and a projector view.
 
-First, run the development server:
+Built with Next.js 16, Supabase and Tailwind. See [CLAUDE.md](./CLAUDE.md) for
+architecture, sign-in and access rules.
+
+## Run it
+
+KawaHoot runs on the laptop with its own local Supabase stack. Class rosters come
+from Course Hub, so start that too (port 3005).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+colima start
+cd ~/Repos-folder/supabase-local/kawahoot && supabase start
+cd ~/Repos-folder/KawaHoot
+npm install          # first time only
+npm run dev -- --port 3008
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3008. Teachers host at `/host` with an `@myrcs.ca` account.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Copy `.env.local.example` to `.env.local` for the Supabase settings, and add the
+Course Hub and Group Maker settings listed in `CLAUDE.md`. Never commit it.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Checks
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run lint
+```

@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm run dev       # start dev server on localhost:3000 (locally run with `-- --port 3008`, per ~/Desktop/rcs-apps-howto.html)
 npm run build     # production build
-npm run lint      # ESLint via next lint
+npm run lint      # ESLint
 ```
 
 There is no test runner configured.
@@ -18,6 +18,9 @@ There is no test runner configured.
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY
 SUPABASE_SECRET_KEY          # service role key — bypasses RLS, server-only
+COURSE_HUB_URL               # server-only, locally http://localhost:3005
+COURSE_HUB_API_KEY           # server-only, for rosters and email sign-in matching
+NEXT_PUBLIC_GROUP_MAKER_URL  # "Open Group Maker" link, locally http://localhost:3007 (blank falls back to :3001, which is wrong)
 ```
 
 No host password env var anymore — see Host Authentication below.
@@ -29,7 +32,7 @@ Supabase stack** (`http://127.0.0.1:54521`, the `supabase-local/kawahoot`
 directory) instead of the original cloud project — old cloud credentials
 preserved in a `.env.local.*-backup` file, not deleted. This is **not**
 the `supabase-local/shared` stack (`54421`) that Course Hub, Report Card
-Tool and Group Maker use, and **not** the similarly-named
+Tool, Group Maker and TOC Day Plans use, and **not** the similarly-named
 `local-stack` repo (a schema-only stack with no real data).
 Start it with `supabase start` in `supabase-local/kawahoot` once Colima is
 up; `supabase stop` it before `colima stop`. **Read `local-stack/STATUS.md`
@@ -44,7 +47,7 @@ Re-enabling either is a deliberate action.
 
 ## Architecture
 
-Kawahoot is a Kahoot-style classroom quiz game. Next.js 14 App Router + Supabase (database + realtime). All pages are `'use client'` — there are no server components.
+Kawahoot is a Kahoot-style classroom quiz game. Next.js 16 App Router + Supabase (database + realtime). Pages are `'use client'`, except `/login`, a thin server page around `LoginClient.tsx`.
 
 ### Routes
 
@@ -62,17 +65,17 @@ Kawahoot is a Kahoot-style classroom quiz game. Next.js 14 App Router + Supabase
 
 Three clients in `src/lib/supabase/`:
 
-- `client.ts` — browser client using anon key; used in all page components
+- `client.ts` — browser client using anon key; used in all page components. Pages that play or show one game must call `createClient(gameId)`: it sends the `x-kawahoot-game` header, without which a player's reads return nothing
 - `server.ts` — server client using anon key; used in API routes for standard queries
 - `admin.ts` — service role client bypassing RLS; use in API routes when anon key is insufficient (e.g. `verify-pin`, writes needing elevated access)
 
-In React components, always instantiate with `useMemo(() => createClient(), [])` to avoid recreating the client on every render.
+In React components, always instantiate with `useMemo` (`createClient()`, or `createClient(gameId)` on game pages) to avoid recreating the client on every render.
 
 ### Game State Machine
 
 Game `status` transitions: `waiting → question → answer_reveal → leaderboard → finished` (also `paused`).
 
-State transitions are always driven by API routes (`/api/game/*`), never by direct client writes to the `games` table. Realtime updates flow back to clients via Supabase subscriptions on the `games`, `players`, `answers`, and `teams` tables.
+State transitions are always driven by API routes (`/api/game/*`), never by direct client writes to the `games` table. Signed-in hosts can get realtime updates through Supabase subscriptions on the `games`, `players`, `answers`, and `teams` tables. Anonymous clients can't (realtime carries no game header), so the play and display pages rely on polling every 2–3 seconds.
 
 ### Pre-registration / Roster System
 
@@ -87,7 +90,7 @@ State transitions are always driven by API routes (`/api/game/*`), never by dire
 
 ### Host Authentication
 
-Real Supabase Auth, restricted to `@myrcs.ca` emails, against KawaHoot's **own** `auth.users` table in the `supabase-local/kawahoot` stack. It is **not** shared with Course Hub / RCS Report Card Tool / Group Maker (those use `supabase-local/shared`) or TOC-Dayplans (cloud) — a teacher needs a separate account here, and a password reset means updating `auth.users` in the `supabase_db_kawahoot` container. (Before the local move this said "same account as the other RCS apps"; that no longer holds.)
+Real Supabase Auth, restricted to `@myrcs.ca` emails, against KawaHoot's **own** `auth.users` table in the `supabase-local/kawahoot` stack. It is **not** shared with Course Hub / RCS Report Card Tool / Group Maker or TOC-Dayplans (those use `supabase-local/shared`) — a teacher needs a separate account here, and a password reset means updating `auth.users` in the `supabase_db_kawahoot` container. (Before the local move this said "same account as the other RCS apps"; that no longer holds.)
 
 Student email-code sign-in (see Pre-registration above) sends its 6-digit codes through this stack's local mail catcher, so when running locally they land in the test inbox at `http://localhost:54524`, not in students' real inboxes. The manual roster-click claim path is unaffected.
 
@@ -112,6 +115,9 @@ Answer options always map: A=red/▲, B=blue/◆, C=yellow/●, D=green/■ — 
 
 ### Database Schema
 
-See `supabase-schema.sql` for the full schema including migrations. Key tables: `games`, `quiz_questions`, `players`, `answers`, `teams`. All have RLS enabled. Reads are open (needed for anonymous PIN lookup, join, and the display view); writes require an authenticated host session except for the narrow anonymous player actions (join, claim-player, identify-player), which are scoped to only touching an unclaimed `players` row — see the "tighten RLS" migration at the end of `supabase-schema.sql` for the full reasoning.
+`supabase-schema.sql` is the original base schema; the files in `supabase/migrations/` come after it and **replace its access rules**, so don't read the policies in `supabase-schema.sql` as current. Key tables: `games`, `quiz_questions`, `players`, `answers`, `teams`. All have RLS enabled. Current rules for `games`, `players`, `teams` and `answers`:
+
+- **Reads:** a player sees only the game named in the `x-kawahoot-game` header (plus the game it was replayed into), and its players only until it finishes. Signed-in `@myrcs.ca` hosts see everything. PIN lookup goes through the service role (`/api/game/join`, `/api/game/verify-pin`). See `20260927120000_scope_game_reads_to_one_game.sql`.
+- **Writes:** `games`, `teams` and `answers` can be written only by signed-in `@myrcs.ca` hosts or the service role; being signed in is not enough, because students can hold a session too. See `20260926210000_restrict_game_tables_to_hosts.sql`.
 
 Saved games list (for the host's "My Saved Games" panel) is persisted only in `localStorage` under the key `kawahoot_games`.
