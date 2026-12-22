@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { rateLimit } from '@/lib/rate-limit'
 
 export async function GET(req: NextRequest) {
-  const limited = rateLimit(req, 'verify-pin', 20, 5 * 60 * 1000)
+  const limited = rateLimit(req, 'verify-pin')
   if (limited) return limited
 
   const pin = req.nextUrl.searchParams.get('pin')

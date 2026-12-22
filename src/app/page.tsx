@@ -66,6 +66,10 @@ export default function HomePage() {
     const res = await fetch(`/api/game/verify-pin?pin=${pin}`)
     const data = await res.json()
     setLoading(false)
+    if (res.status === 429) {
+      setError(data.error)
+      return
+    }
     if (!data.valid) {
       setError('Game not found. Check your PIN!')
       return

@@ -18,6 +18,7 @@ Tests: `npm test` runs Vitest — scoring, CSV import, and a full game played th
 - The lobby/projector "Players join at" text comes from `/api/join-url` (`src/lib/use-join-url.ts`): the laptop's Wi-Fi IPv4 + port when hosted from localhost, the real domain when deployed.
 - Student browsers can't reach the local Supabase at `127.0.0.1`, so `src/lib/supabase/client.ts` sends remote viewers through the `/supabase/*` rewrite in `next.config.ts`. The teacher's own browser on localhost is unchanged.
 - `allowedDevOrigins` in `next.config.ts` lists this laptop's IPs (read at startup — restart `npm run dev` after changing networks).
+- PIN lookups and joins are limited to 60 per device address every 5 minutes (`src/lib/rate-limit.ts`). `src/instrumentation.ts` replaces any `x-forwarded-for` a device sends with its real socket address; if a proxy is ever put in front of the app, every student will share the proxy's address.
 - School Wi-Fi with client isolation will still block this; that needs IT.
 
 ## Environment Variables

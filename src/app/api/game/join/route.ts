@@ -6,7 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 const MAX_NICKNAME_LENGTH = 20
 
 export async function POST(req: NextRequest) {
-  const limited = rateLimit(req, 'join', 20, 5 * 60 * 1000)
+  const limited = rateLimit(req, 'join')
   if (limited) return limited
 
   const { pin, nickname } = await req.json()
